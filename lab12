@@ -1,0 +1,1124 @@
+import 'package:equatable/equatable.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+// ===========================================================================
+// 1. AUTH CUBIT  (States + Cubit)
+// ===========================================================================
+
+abstract class AuthState extends Equatable {
+  const AuthState();
+  @override
+  List<Object?> get props => [];
+}
+
+class AuthInitial extends AuthState {
+  const AuthInitial();
+}
+
+class AuthLoading extends AuthState {
+  const AuthLoading();
+}
+
+class AuthSuccess extends AuthState {
+  const AuthSuccess({required this.username, required this.email});
+  final String username;
+  final String email;
+  @override
+  List<Object?> get props => [username, email];
+}
+
+class AuthError extends AuthState {
+  const AuthError(this.message);
+  final String message;
+  @override
+  List<Object?> get props => [message];
+}
+
+class AuthCubit extends Cubit<AuthState> {
+  AuthCubit() : super(const AuthInitial());
+
+  static const String _validEmail = 'student@narxoz.kz';
+  static const String _validPassword = '123456';
+
+  Future<void> login(String email, String password) async {
+    emit(const AuthLoading());
+    await Future.delayed(const Duration(seconds: 2)); // simulated network
+
+    final e = email.trim();
+    if (e.isEmpty || password.isEmpty) {
+      emit(const AuthError('Заполните email и пароль'));
+      return;
+    }
+    if (!e.contains('@')) {
+      emit(const AuthError('Введите корректный email'));
+      return;
+    }
+    if (e == _validEmail && password == _validPassword) {
+      emit(AuthSuccess(username: e.split('@').first, email: e));
+    } else {
+      emit(const AuthError('Неверный email или пароль'));
+    }
+  }
+}
+
+// ===========================================================================
+// 2. MODEL + DATA
+// ===========================================================================
+
+class Product extends Equatable {
+  const Product({
+    required this.id,
+    required this.title,
+    required this.price,
+    required this.tag,
+    required this.image,
+    required this.accent,
+  });
+
+  final String id;
+  final String title;
+  final double price;
+  final String tag;
+  final String image;
+  final Color accent;
+
+  @override
+  List<Object?> get props => [id];
+}
+
+const List<Product> products = [
+  Product(
+    id: 'p1',
+    title: 'Nike Air Force 1',
+    price: 115,
+    tag: 'CLASSIC',
+    image:
+        'https://midwaysports.com/cdn/shop/files/AURORA_DV0788-001_PHSRH000-2000.webp?v=1776769372',
+    accent: Color(0xFF38BDF8),
+  ),
+  Product(
+    id: 'p2',
+    title: 'Air Jordan 1 Retro High OG',
+    price: 180,
+    tag: 'BASKETBALL',
+    image:
+        'https://midwaysports.com/cdn/shop/files/AURORA_DZ5485-003_PHSRH000-2000.jpg?v=1771431631',
+    accent: Color(0xFFFF4D6D),
+  ),
+  Product(
+    id: 'p3',
+    title: 'Nike Air Max 90',
+    price: 135,
+    tag: 'RETRO RUNNER',
+    image:
+        'https://midwaysports.com/cdn/shop/files/AURORA_HJ9147-121_PHSRH001-2000.jpg?crop=center&height=1200&v=1762198818&width=1200',
+    accent: Color(0xFFFFA62B),
+  ),
+  Product(
+    id: 'p4',
+    title: 'Jordan 1 Mid',
+    price: 100,
+    tag: 'TERRACE',
+    image:
+        'https://midwaysports.com/cdn/shop/files/AURORA_DQ8426-100_PHSRH000-2000.jpg?v=1762199855',
+    accent: Color(0xFF34D399),
+  ),
+  Product(
+    id: 'p5',
+    title: 'Nike Kobe III',
+    price: 100,
+    tag: 'HOOPS',
+    image:
+        'https://midwaysports.com/cdn/shop/files/Kobe_Bryant_Kobe_III_Big_Kids_Basketball_Shoes_White_Blue_Color_right_view.webp?v=1770624212&width=700',
+    accent: Color(0xFFA78BFA),
+  ),
+  Product(
+    id: 'p6',
+    title: 'Nike Victory Tour 4',
+    price: 95,
+    tag: 'TOUR',
+    image:
+        'https://midwaysports.com/cdn/shop/files/AURORA_FZ4155-100_PHSRH000-2000.jpg?v=1762199435&width=700',
+    accent: Color(0xFFF472B6),
+  ),
+];
+
+// ===========================================================================
+// 3. CART BLOC  (Events + State + Bloc)
+// ===========================================================================
+
+abstract class CartEvent extends Equatable {
+  const CartEvent();
+  @override
+  List<Object?> get props => [];
+}
+
+class AddProductEvent extends CartEvent {
+  const AddProductEvent(this.product);
+  final Product product;
+  @override
+  List<Object?> get props => [product];
+}
+
+class RemoveProductEvent extends CartEvent {
+  const RemoveProductEvent(this.productId);
+  final String productId;
+  @override
+  List<Object?> get props => [productId];
+}
+
+class ClearCartEvent extends CartEvent {
+  const ClearCartEvent();
+}
+
+class CartState extends Equatable {
+  const CartState({
+    this.items = const [],
+    this.totalPrice = 0,
+    this.count = 0,
+  });
+
+  final List<Product> items;
+  final double totalPrice;
+  final int count;
+
+  factory CartState.fromItems(List<Product> items) => CartState(
+        items: List.unmodifiable(items),
+        totalPrice: items.fold(0.0, (s, p) => s + p.price),
+        count: items.length,
+      );
+
+  int quantityOf(String id) => items.where((p) => p.id == id).length;
+
+  @override
+  List<Object?> get props => [items, totalPrice, count];
+}
+
+class CartBloc extends Bloc<CartEvent, CartState> {
+  CartBloc() : super(const CartState()) {
+    on<AddProductEvent>((event, emit) {
+      emit(CartState.fromItems([...state.items, event.product]));
+    });
+
+    on<RemoveProductEvent>((event, emit) {
+      final list = [...state.items];
+      final idx = list.indexWhere((p) => p.id == event.productId);
+      if (idx == -1) return;
+      list.removeAt(idx); // removes one unit
+      emit(CartState.fromItems(list));
+    });
+
+    on<ClearCartEvent>((event, emit) => emit(const CartState()));
+  }
+}
+
+// ===========================================================================
+// 4. THEME + SHARED UI
+// ===========================================================================
+
+const Color _bg = Color(0xFF0A0613);
+const Color _violet = Color(0xFF8B5CF6);
+const Color _pink = Color(0xFFFF4D8D);
+const Color _lime = Color(0xFFC6FF3D);
+const Color _cyan = Color(0xFF22D3EE);
+
+void main() {
+  runApp(
+    MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => AuthCubit()),
+        BlocProvider(create: (_) => CartBloc()),
+      ],
+      child: const MyApp(),
+    ),
+  );
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Narxoz Drop',
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: _bg,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _violet,
+          brightness: Brightness.dark,
+        ),
+      ),
+      home: const LoginScreen(),
+    );
+  }
+}
+
+/// Aurora background: glowing colour orbs on a dark canvas.
+class AuroraBackground extends StatelessWidget {
+  const AuroraBackground({super.key, required this.child});
+  final Widget child;
+
+  Widget _orb(Color c, double size, {double? top, double? left, double? right, double? bottom}) {
+    return Positioned(
+      top: top,
+      left: left,
+      right: right,
+      bottom: bottom,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [c.withOpacity(0.45), c.withOpacity(0)],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: _bg,
+      child: Stack(
+        children: [
+          _orb(_violet, 420, top: -140, left: -120),
+          _orb(_pink, 360, top: 220, right: -160),
+          _orb(_cyan, 380, bottom: -160, left: -100),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class Glass extends StatelessWidget {
+  const Glass({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 28,
+    this.borderColor,
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+  final double radius;
+  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withOpacity(0.10),
+            Colors.white.withOpacity(0.03),
+          ],
+        ),
+        border: Border.all(
+          color: borderColor ?? Colors.white.withOpacity(0.14),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class NeonButton extends StatelessWidget {
+  const NeonButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.colors = const [_violet, _pink],
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return Opacity(
+      opacity: enabled ? 1 : 0.4,
+      child: Container(
+        height: 56,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(colors: colors),
+          boxShadow: [
+            BoxShadow(
+              color: colors.last.withOpacity(0.45),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onPressed,
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, color: Colors.white),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ProductImage extends StatelessWidget {
+  const ProductImage({super.key, required this.product, this.padding = 8});
+  final Product product;
+  final double padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.all(padding),
+      child: Image.network(
+        product.image,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => Icon(
+          Icons.directions_run_rounded,
+          size: 48,
+          color: product.accent.withOpacity(0.6),
+        ),
+        loadingBuilder: (c, child, p) => p == null
+            ? child
+            : const Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 5. SCREEN 1: LOGIN  (BlocConsumer)
+// ===========================================================================
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  InputDecoration _decor(String label, IconData icon, {Widget? suffix}) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: Colors.white.withOpacity(0.06),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: _cyan, width: 1.5),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AuroraBackground(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const SweepGradient(
+                          colors: [_violet, _pink, _lime, _cyan, _violet],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _pink.withOpacity(0.5),
+                            blurRadius: 40,
+                          ),
+                        ],
+                      ),
+                      child: Container(
+                        margin: const EdgeInsets.all(4),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _bg,
+                        ),
+                        child: const Icon(Icons.bolt_rounded,
+                            size: 48, color: _lime),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    ShaderMask(
+                      shaderCallback: (r) => const LinearGradient(
+                        colors: [Colors.white, _cyan],
+                      ).createShader(r),
+                      child: const Text(
+                        'NARXOZ DROP',
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 3,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Sneaker store · enterprise login',
+                      style: TextStyle(color: Colors.white.withOpacity(0.6)),
+                    ),
+                    const SizedBox(height: 32),
+                    Glass(
+                      padding: const EdgeInsets.all(22),
+                      radius: 32,
+                      child: Column(
+                        children: [
+                          TextField(
+                            controller: _emailCtrl,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration:
+                                _decor('Email', Icons.alternate_email_rounded),
+                          ),
+                          const SizedBox(height: 14),
+                          TextField(
+                            controller: _passCtrl,
+                            obscureText: _obscure,
+                            decoration: _decor(
+                              'Password',
+                              Icons.lock_outline_rounded,
+                              suffix: IconButton(
+                                icon: Icon(_obscure
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined),
+                                onPressed: () =>
+                                    setState(() => _obscure = !_obscure),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          // ---- BlocConsumer: listener = side-effects, builder = UI ----
+                          BlocConsumer<AuthCubit, AuthState>(
+                            listener: (context, state) {
+                              if (state is AuthError) {
+                                ScaffoldMessenger.of(context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: Colors.red,
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16),
+                                      ),
+                                      content: Text(
+                                        state.message,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                  );
+                              } else if (state is AuthSuccess) {
+                                Navigator.pushReplacement(
+                                  context,
+                                  PageRouteBuilder(
+                                    transitionDuration:
+                                        const Duration(milliseconds: 500),
+                                    pageBuilder: (_, __, ___) =>
+                                        const CatalogScreen(),
+                                    transitionsBuilder: (_, anim, __, child) =>
+                                        FadeTransition(
+                                            opacity: anim, child: child),
+                                  ),
+                                );
+                              }
+                            },
+                            builder: (context, state) {
+                              if (state is AuthLoading) {
+                                return const SizedBox(
+                                  height: 56,
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                        color: _cyan),
+                                  ),
+                                );
+                              }
+                              return NeonButton(
+                                label: 'SIGN IN',
+                                icon: Icons.login_rounded,
+                                onPressed: () => context
+                                    .read<AuthCubit>()
+                                    .login(_emailCtrl.text, _passCtrl.text),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    GestureDetector(
+                      onTap: () {
+                        _emailCtrl.text = 'student@narxoz.kz';
+                        _passCtrl.text = '123456';
+                      },
+                      child: Text(
+                        'Demo: student@narxoz.kz / 123456  (tap to fill)',
+                        style: TextStyle(
+                          color: _lime.withOpacity(0.85),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 6. SCREEN 2: CATALOG  (CartBloc + live badge via BlocBuilder)
+// ===========================================================================
+
+class CatalogScreen extends StatelessWidget {
+  const CatalogScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.read<AuthCubit>().state;
+    final name = auth is AuthSuccess ? auth.username : 'guest';
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        toolbarHeight: 76,
+        titleSpacing: 20,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Hi, $name 👋',
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.65),
+                fontSize: 14,
+              ),
+            ),
+            const Text(
+              'Fresh drops',
+              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900),
+            ),
+          ],
+        ),
+        actions: [
+          // ---- live cart badge in the AppBar: BlocBuilder<CartBloc, CartState> ----
+          BlocBuilder<CartBloc, CartState>(
+            buildWhen: (a, b) => a.count != b.count,
+            builder: (context, state) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Glass(
+                  padding: EdgeInsets.zero,
+                  radius: 20,
+                  child: IconButton(
+                    iconSize: 28,
+                    tooltip: 'Cart',
+                    icon: Badge(
+                      isLabelVisible: state.count > 0,
+                      backgroundColor: _lime,
+                      textColor: Colors.black,
+                      label: Text(
+                        '${state.count}',
+                        style: const TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                      child: const Icon(Icons.shopping_cart_outlined),
+                    ),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const CartScreen()),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+      body: AuroraBackground(
+        child: SafeArea(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: products.length,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 300,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 0.66,
+            ),
+            itemBuilder: (context, i) =>
+                ProductCard(product: products[i], index: i),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ProductCard extends StatelessWidget {
+  const ProductCard({super.key, required this.product, required this.index});
+  final Product product;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    // Alternate tilt of the image blob for an unusual, playful look
+    final tilt = index.isEven ? -0.06 : 0.06;
+
+    return Glass(
+      padding: const EdgeInsets.all(10),
+      radius: 30,
+      borderColor: product.accent.withOpacity(0.35),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Transform.rotate(
+                    angle: tilt,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(24),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            product.accent.withOpacity(0.9),
+                            product.accent.withOpacity(0.25),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Container(
+                    margin: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: ProductImage(product: product),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.75),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      product.tag,
+                      style: TextStyle(
+                        color: product.accent,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            product.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                '\$${product.price.toStringAsFixed(0)}',
+                style: const TextStyle(
+                  color: _lime,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const Spacer(),
+              BlocBuilder<CartBloc, CartState>(
+                buildWhen: (a, b) =>
+                    a.quantityOf(product.id) != b.quantityOf(product.id),
+                builder: (context, state) {
+                  final qty = state.quantityOf(product.id);
+                  return Material(
+                    color: product.accent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        context
+                            .read<CartBloc>()
+                            .add(AddProductEvent(product));
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              duration: const Duration(milliseconds: 900),
+                              behavior: SnackBarBehavior.floating,
+                              backgroundColor: const Color(0xFF1E1633),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              content: Text('${product.title} added'),
+                            ),
+                          );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.add_rounded,
+                                size: 18, color: Colors.black),
+                            const SizedBox(width: 2),
+                            Text(
+                              qty > 0 ? 'Add · $qty' : 'Add',
+                              style: const TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 7. SCREEN 3: CART VIEW
+// ===========================================================================
+
+class CartScreen extends StatelessWidget {
+  const CartScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AuroraBackground(
+        child: SafeArea(
+          child: BlocBuilder<CartBloc, CartState>(
+            builder: (context, state) {
+              // group by product for a clean list with quantities
+              final grouped = <String, List<Product>>{};
+              for (final p in state.items) {
+                grouped.putIfAbsent(p.id, () => []).add(p);
+              }
+              final entries = grouped.values.toList();
+
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                        const Text(
+                          'Your bag',
+                          style: TextStyle(
+                              fontSize: 28, fontWeight: FontWeight.w900),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _lime,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            '${state.count} items',
+                            style: const TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: entries.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Glass(
+                                  radius: 100,
+                                  padding: const EdgeInsets.all(30),
+                                  child: Icon(
+                                    Icons.shopping_bag_outlined,
+                                    size: 56,
+                                    color: Colors.white.withOpacity(0.7),
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                                const Text(
+                                  'Your bag is empty',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Add some fresh kicks from the catalog',
+                                  style: TextStyle(
+                                      color: Colors.white.withOpacity(0.6)),
+                                ),
+                              ],
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                            itemCount: entries.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, i) {
+                              final p = entries[i].first;
+                              final qty = entries[i].length;
+                              return Glass(
+                                padding: const EdgeInsets.all(10),
+                                radius: 26,
+                                borderColor: p.accent.withOpacity(0.35),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 76,
+                                      height: 76,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(20),
+                                        border: Border.all(
+                                            color: p.accent, width: 2),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius:
+                                            BorderRadius.circular(18),
+                                        child: ProductImage(
+                                            product: p, padding: 4),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            p.title,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '\$${p.price.toStringAsFixed(0)}  ×  $qty',
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withOpacity(0.65),
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '\$${(p.price * qty).toStringAsFixed(0)}',
+                                            style: const TextStyle(
+                                              color: _lime,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 17,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Remove one',
+                                      style: IconButton.styleFrom(
+                                        backgroundColor:
+                                            Colors.red.withOpacity(0.18),
+                                      ),
+                                      icon: const Icon(
+                                          Icons.remove_circle_outline,
+                                          color: Colors.redAccent),
+                                      onPressed: () => context
+                                          .read<CartBloc>()
+                                          .add(RemoveProductEvent(p.id)),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  // ---- checkout panel ----
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.07),
+                      borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(32)),
+                      border: Border(
+                        top: BorderSide(color: Colors.white.withOpacity(0.15)),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'TOTAL',
+                              style: TextStyle(
+                                fontSize: 12,
+                                letterSpacing: 2,
+                                color: Colors.white.withOpacity(0.6),
+                              ),
+                            ),
+                            ShaderMask(
+                              shaderCallback: (r) => const LinearGradient(
+                                colors: [_lime, _cyan],
+                              ).createShader(r),
+                              child: Text(
+                                '\$${state.totalPrice.toStringAsFixed(0)}',
+                                style: const TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 20),
+                        Expanded(
+                          child: NeonButton(
+                            label: 'CLEAR ALL',
+                            icon: Icons.delete_sweep_outlined,
+                            colors: const [_pink, Color(0xFFFF8A4D)],
+                            onPressed: state.items.isEmpty
+                                ? null
+                                : () => context
+                                    .read<CartBloc>()
+                                    .add(const ClearCartEvent()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
